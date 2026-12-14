@@ -1,0 +1,6 @@
+"Path","Result","Dimensions","Expected","SizeMatch","DefectPoints","HorizontalLines","VerticalLines","SecondColumnMap"
+"D:\HDCBCT\workdir\Correct\global_defect_2340x2952.dft","0","2340x2952","2340x2952","True","76193","1","25","25"
+"D:\HDCBCT\workdir\Correct\Filter1Mode1\global_defect_2340x2952.dft","0","2340x2952","2340x2952","True","76193","1","25","25"
+"D:\HDCBCT\workdir\Correct\Filter1Mode4\global_defect_2340x2952.dft","0","2340x2952","2340x2952","True","76193","1","25","25"
+"D:\HDCBCT\workdir\Correct\raw\global_defect_2340x2952.dft","0","2340x2952","2340x2952","True","73878","1","25","25"
+"D:\HDCBCT\workdir\Correct\Filter1Mode1\global_defect_4681x5905.dft","0","4681x5905","2340x2952","False","153356","1","25","25"

@@ -1,0 +1,108 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>qml;cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;hm;inl;inc;xsd</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>qrc;rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="Form Files">
+      <UniqueIdentifier>{99349809-55BA-4b9d-BF79-8FDBB0286EB3}</UniqueIdentifier>
+      <Extensions>ui</Extensions>
+    </Filter>
+    <Filter Include="Translation Files">
+      <UniqueIdentifier>{639EADAA-A684-42e4-A9AD-28FC9BCB8F7C}</UniqueIdentifier>
+      <Extensions>ts</Extensions>
+    </Filter>
+    <Filter Include="Utils Header">
+      <UniqueIdentifier>{4792bdbd-65fd-467e-8e68-63a4e2d2f1b8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Utils Source">
+      <UniqueIdentifier>{2c9638c3-6f1b-49cd-bae9-bb6c9b966696}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <QtRcc Include="hdcbct.qrc">
+      <Filter>Resource Files</Filter>
+    </QtRcc>
+    <QtUic Include="hdcbct.ui">
+      <Filter>Form Files</Filter>
+    </QtUic>
+    <QtMoc Include="hdcbct.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <ClCompile Include="hdcbct.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="detector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="IRay\src\IRayDetector.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="utils\filetools.cpp">
+      <Filter>Utils Source</Filter>
+    </ClCompile>
+    <ClCompile Include="utils\subthread.cpp">
+      <Filter>Utils Source</Filter>
+    </ClCompile>
+    <ClCompile Include="utils\winevent.cpp">
+      <Filter>Utils Source</Filter>
+    </ClCompile>
+    <ClCompile Include="utils\workdirmanager.cpp">
+      <Filter>Utils Source</Filter>
+    </ClCompile>
+    <ClCompile Include="motor.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="xray.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="imgprocess.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="IRay\include\IRayDetector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="utils\filetools.h">
+      <Filter>Utils Header</Filter>
+    </ClInclude>
+    <ClInclude Include="utils\subthread.h">
+      <Filter>Utils Header</Filter>
+    </ClInclude>
+    <ClInclude Include="utils\winevent.h">
+      <Filter>Utils Header</Filter>
+    </ClInclude>
+    <ClInclude Include="imgprocess.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <QtMoc Include="detector.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <QtMoc Include="utils\workdirmanager.h">
+      <Filter>Utils Header</Filter>
+    </QtMoc>
+    <QtMoc Include="motor.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <QtMoc Include="xray.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+  </ItemGroup>
+</Project>

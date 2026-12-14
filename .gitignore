@@ -1,0 +1,52 @@
+# Local builds and IDE state; source and project files remain tracked.
+.vs/
+.build-validation/
+x64/
+**/x64/
+**/Debug/
+**/Release/
+tmp/
+
+# Separate bundled demo tree contains another SDK copy and generated builds.
+demo/
+
+# Vendor documentation/software, SDK headers, licenses, and binaries are external.
+doc/
+IRay/
+ZMotion/
+*.lic
+*.dll
+*.lib
+
+# Build products and per-user Visual Studio state.
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.tlog/
+*.user
+*.suo
+*.log
+*.log.*
+
+# Large acquisition/reconstruction data and runtime logs.
+workdir/save/
+workdir/save0/
+workdir/save1/
+workdir/Correct/
+workdir/Others/
+workdir/*.log*
+workdir/config.ini
+*.raw
+*.mhd
+*.bin
+*.bin_*
+*.nrrd
+*.rar
+*.avi
+*.rcn_*
+
+# SDK-generated calibration payloads; keep their Markdown provenance and notes.
+*.off
+*.dft
+*.gn
