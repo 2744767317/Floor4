@@ -1071,35 +1071,29 @@
         </property>
         <layout class="QVBoxLayout" name="verticalLayout_2">
          <item>
-          <widget class="QRadioButton" name="rbOffset">
+          <widget class="QCheckBox" name="rbOffset">
            <property name="text">
             <string>Offset</string>
            </property>
            <property name="checked">
             <bool>false</bool>
            </property>
-           <property name="autoExclusive">
-            <bool>false</bool>
-           </property>
           </widget>
          </item>
          <item>
-          <widget class="QRadioButton" name="rbDefect">
+          <widget class="QCheckBox" name="rbDefect">
            <property name="text">
             <string>Defect</string>
            </property>
-           <property name="autoExclusive">
-            <bool>false</bool>
-           </property>
           </widget>
          </item>
          <item>
-          <widget class="QRadioButton" name="rbGain">
+          <widget class="QCheckBox" name="rbGain">
            <property name="text">
             <string>Gain</string>
            </property>
-           <property name="autoExclusive">
-            <bool>false</bool>
+           <property name="checked">
+            <bool>true</bool>
            </property>
           </widget>
          </item>

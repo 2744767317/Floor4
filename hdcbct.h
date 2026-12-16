@@ -2,6 +2,7 @@
 
 #include <QtWidgets/QMainWindow>
 #include <QImage>
+#include <QCheckBox>
 #include "ui_hdcbct.h"
 
 #include "utils/workdirmanager.h"
@@ -43,6 +44,7 @@ signals:
     void DetDestroySignal();
     void MotorDestroySignal();
     void MotorPulseStopSignal();
+    void LivePreviewRequestSignal(bool enabled);
 
     // application and correct 
     void CheckTmplValiditySignal();
@@ -106,15 +108,25 @@ public slots:
     // acquisition control
     void btnSingleAcq_clicked();
     void btnContinousAcq_clicked();
+    void btnLivePreview_clicked(bool enabled);
+    void LivePreviewState_changed(bool enabled, QString message);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void RefreshAcquisitionPreview();
+    void ResetAcquisitionPreview(const QString& placeholder);
+    void UpdateCorrectionTemplateSourceHint();
+    bool CheckOffsetGenerationMode();
+    bool CheckSdkTemplateOutputTarget(QString& errorMessage) const;
+    bool ValidateAcquisitionCorrections(QString& errorMessage) const;
 
     Ui::HDCBCTClass *ui;
     QImage acquisitionPreviewImage;
+    QCheckBox* localGainCorrectionCheckBox = nullptr;
+    QCheckBox* localOffsetCorrectionCheckBox = nullptr;
+    QCheckBox* localDefectCorrectionCheckBox = nullptr;
     
     QString workdir = "";
     WorkdirManager* workdir_manager = nullptr;
@@ -124,8 +136,14 @@ private:
     Motor* motor = nullptr;
     XRay* xsource = nullptr;
     int init_completed = 0;
+    bool livePreviewActive = false;
+    bool livePreviewTransitionPending = false;
+    bool livePreviewFrameReceived = false;
 
     QLabel* tmpl_validity[4];
+    QLabel* livePreviewStatus = nullptr;
+    QLabel* correctionTemplateSourceHint = nullptr;
+    QPushButton* livePreviewButton = nullptr;
     QLineEdit* tmpl_stage[3];
     QLineEdit* tmpl_exp_time[3];
     QLineEdit* tmpl_frame_number[3];

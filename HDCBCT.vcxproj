@@ -125,13 +125,16 @@ copy /Y "$(ProjectDir)IRay\bin\x64\*.dll" "$(TargetDir)"</Command>
     <QtRcc Include="hdcbct.qrc" />
     <QtUic Include="hdcbct.ui" />
     <QtMoc Include="hdcbct.h" />
-    <ClCompile Include="hdcbct.cpp" />
+    <ClCompile Include="hdcbct.cpp">
+      <AdditionalOptions>/utf-8 /wd4828 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
     <QtMoc Include="xray.h" />
     <QtMoc Include="motor.h" />
     <ClInclude Include="imgprocess.h" />
+    <ClInclude Include="displaytransform.h" />
     <ClInclude Include="utils\filetools.h" />
     <ClInclude Include="utils\subthread.h" />
     <ClInclude Include="utils\winevent.h" />

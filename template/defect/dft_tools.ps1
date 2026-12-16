@@ -25,6 +25,8 @@ param(
     [int]$ExpectedHeight = 2952,
     [switch]$Apply,
     [switch]$ClearAll,
+    # Remove pixels marked on any horizontal/vertical line, then clear line maps.
+    [switch]$ClearLines,
     [switch]$Force
 )
 
@@ -91,6 +93,37 @@ public static class DftNative {
             out points, out rows, out cols, out cols2);
         if (ret != 0) return Summary(path, ret, width, height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         try { return Summary(path, ret, width, height, points, rows, cols, cols2); }
+        finally { CloseDefectTemplateFile(handler); }
+    }
+
+    public static DftSummary RemoveLineDefects(string path) {
+        IntPtr handler, points, rows, cols, cols2;
+        ushort width, height;
+        int ret = OpenDefectTemplateFile(path, out handler, out width, out height,
+            out points, out rows, out cols, out cols2);
+        if (ret != 0) return Summary(path, ret, width, height, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        try {
+            if (points == IntPtr.Zero || rows == IntPtr.Zero || cols == IntPtr.Zero)
+                throw new InvalidOperationException("DFT file did not return the expected row/column maps.");
+            bool[] defectiveRows = new bool[height];
+            bool[] defectiveColumns = new bool[width];
+            for (int y = 0; y < height; y++) defectiveRows[y] = Marshal.ReadByte(rows, y) != 0;
+            for (int x = 0; x < width; x++)
+                defectiveColumns[x] = Marshal.ReadByte(cols, x) != 0 ||
+                    (cols2 != IntPtr.Zero && Marshal.ReadByte(cols2, x) != 0);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    if (defectiveRows[y] || defectiveColumns[x])
+                        Marshal.WriteByte(points, y * width + x, 0);
+                }
+            }
+            for (int i = 0; i < height; i++) Marshal.WriteByte(rows, i, 0);
+            for (int i = 0; i < width; i++) Marshal.WriteByte(cols, i, 0);
+            if (cols2 != IntPtr.Zero) for (int i = 0; i < width; i++) Marshal.WriteByte(cols2, i, 0);
+            int saveRet = SaveDefectTemplateFile(handler);
+            if (saveRet != 0) throw new InvalidOperationException("SaveDefectTemplateFile returned " + saveRet);
+            return Summary(path, 0, width, height, points, rows, cols, cols2);
+        }
         finally { CloseDefectTemplateFile(handler); }
     }
 
@@ -201,8 +234,17 @@ if ($summary.Width -ne $ExpectedWidth -or $summary.Height -ne $ExpectedHeight) {
     throw "Dimension mismatch: $($summary.Width)x$($summary.Height); expected ${ExpectedWidth}x${ExpectedHeight}."
 }
 
+if ($ClearLines) {
+    Write-Verbose "Clearing all DFT line marks and their associated point marks before applying requested edits."
+    $clearedLines = [DftNative]::RemoveLineDefects($outputFull)
+    Write-Verbose "After removing line defects and line-associated point marks: points=$($clearedLines.PointCount), horizontal=$($clearedLines.RowCount), vertical=$($clearedLines.ColCount), second-column=$($clearedLines.Col2Count)"
+    if ($clearedLines.ReturnCode -ne 0) { throw "Cannot clear DFT line maps; return code $($clearedLines.ReturnCode)" }
+}
+
 $edited = [DftNative]::Edit($outputFull, $Point, $DeletePoint, $HorizontalLine, $DeleteHorizontalLine,
-    $VerticalLine, $DeleteVerticalLine, $TopRows, $BottomRows, $LeftCols, $RightCols, [bool]$ClearAll)
+    $VerticalLine, $DeleteVerticalLine, $TopRows, $BottomRows, $LeftCols, $RightCols,
+    [bool]$ClearAll)
 if ($edited.ReturnCode -ne 0) { throw "DFT edit failed; return code $($edited.ReturnCode)" }
 Show-Summary $edited
 Write-Output "Candidate saved: $outputFull"
+if ($ClearLines) { Write-Output 'Line maps and points on flagged rows/columns were removed; unrelated point marks were retained.' }

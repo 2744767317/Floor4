@@ -50,6 +50,6 @@ int main(int argc, char *argv[])
     qInfo("=== HDCBCT started ===");
     qInfo("Application log file: %s", qPrintable(logPath));
     HDCBCT window;
-    window.show();
+    window.showMaximized();
     return app.exec();
 }

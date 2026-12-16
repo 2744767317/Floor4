@@ -85,6 +85,7 @@ public slots:
 	void GenerateSingleGainTmpl(QString ini);
 	void SingleAcq(int v, int c, int exp_time, int frames, int tmpl_checked);
 	void ContinousAcq(int v, int c, int exp_time, int frames, int projs, int tmpl_checked);
+	void SetLivePreviewEnabled(bool enabled);
 	void OnImageGot(ushort* data, int w, int h, int bytes, int stage);
 
 signals:
@@ -106,6 +107,7 @@ signals:
 	//util
 	void ImageGotSignal(ushort* data, int w, int h, int bytes, int stage);
 	void SetImageOnMainwindowSignal(ushort* data, int w, int h, int bytes);
+	void LivePreviewStateSignal(bool enabled, QString message);
 	void ShowMessageSignal(int type, QString msg); // 0 info, 1 warning, 2 error
 	
 private:

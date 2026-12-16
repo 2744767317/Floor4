@@ -50,3 +50,11 @@ workdir/config.ini
 *.off
 *.dft
 *.gn
+
+# Local template validation runs and detector payloads are not source assets.
+template/test/workdir/
+template/test/gain/sessions/
+template/test/defect/*.dft
+template/test/defect/source/*.dft
+**/__pycache__/
+*.py[cod]
