@@ -423,14 +423,64 @@ HDCBCT::HDCBCT(QWidget *parent)
     UpdateCorrectionTemplateSourceHint();
     ui->tabWidget->setCurrentIndex(0);
 	// Initialize Acquire-page targets without sending commands to the source.
-	ui->sbTubeV->setRange(60, 90);
+	ui->sbTubeV->setRange(0, 130);
 	ui->sbTubeV->setValue(60);
-	ui->sbTubeV->setToolTip("Default target voltage: 60 kV.");
+	ui->sbTubeV->setToolTip("X-ray acquisition targets: 1-130 kV. Select Dark-field mode to lock both targets at zero.");
 	ui->sbExpTime->setValue(500);
-	ui->sbTubeC->setRange(40, 50);
-	ui->sbTubeC->setSingleStep(10);
+	ui->sbTubeC->setRange(0, 300);
+	ui->sbTubeC->setSingleStep(1);
 	ui->sbTubeC->setValue(50);
-	ui->sbTubeC->setToolTip("Default target current: 50 uA.");
+	ui->sbTubeC->setToolTip("X-ray acquisition targets: 1-300 uA. Select Dark-field mode to lock both targets at zero.");
+	lastTubeVoltage = ui->sbTubeV->value();
+	lastTubeCurrent = ui->sbTubeC->value();
+	if (darkFieldModeCheckBox)
+	{
+		connect(darkFieldModeCheckBox, &QCheckBox::toggled, this, [this](bool enabled)
+		{
+			if (enabled)
+			{
+				if (ui->sbTubeV->value() > 0 && ui->sbTubeC->value() > 0)
+				{
+					lastTubeVoltage = ui->sbTubeV->value();
+					lastTubeCurrent = ui->sbTubeC->value();
+				}
+				ui->sbTubeV->setValue(0);
+				ui->sbTubeC->setValue(0);
+				ui->sbTubeV->setEnabled(false);
+				ui->sbTubeC->setEnabled(false);
+				ui->btnSingleAcq->setText(QStringLiteral("采集暗场"));
+				if (darkFieldModeHint)
+					darkFieldModeHint->setText(QStringLiteral("暗场模式：只请求探测器暗图流，不发 X 射线曝光脉冲；保存未校正 float32 原始帧。请先确认光源面板显示输出关闭，并先用少量帧现场验证 SDK 流程。"));
+			}
+			else
+			{
+				ui->sbTubeV->setEnabled(true);
+				ui->sbTubeC->setEnabled(true);
+				ui->sbTubeV->setValue(qBound(1, lastTubeVoltage, ui->sbTubeV->maximum()));
+				ui->sbTubeC->setValue(qBound(1, lastTubeCurrent, ui->sbTubeC->maximum()));
+				ui->btnSingleAcq->setText(QStringLiteral("Single Acquire"));
+			}
+			UpdateAcquisitionControls();
+		});
+	}
+	auto updateDarkFieldHint = [this]()
+	{
+		if (!darkFieldModeHint || !darkFieldModeCheckBox)
+			return;
+		if (darkFieldModeCheckBox->isChecked())
+		{
+			darkFieldModeHint->setText(QStringLiteral("暗场模式：只请求探测器暗图流，不发 X 射线曝光脉冲；保存未校正 float32 原始帧。请先确认光源面板显示输出关闭，并先用少量帧现场验证 SDK 流程。"));
+			return;
+		}
+		const bool hasZeroTarget = ui->sbTubeV->value() == 0 || ui->sbTubeC->value() == 0;
+		if (hasZeroTarget)
+			darkFieldModeHint->setText(QStringLiteral("当前有目标值为 0：请显式选择暗场模式，或将电压和电流都设为正值。"));
+		else
+			darkFieldModeHint->setText(QStringLiteral("普通采集使用正电压和正电流；暗场请显式选择“暗场采集”，只支持 Single Acquire。"));
+	};
+	connect(ui->sbTubeV, QOverload<int>::of(&QSpinBox::valueChanged), this, [updateDarkFieldHint](int) { updateDarkFieldHint(); });
+	connect(ui->sbTubeC, QOverload<int>::of(&QSpinBox::valueChanged), this, [updateDarkFieldHint](int) { updateDarkFieldHint(); });
+	connect(darkFieldModeCheckBox, &QCheckBox::toggled, this, [updateDarkFieldHint](bool) { updateDarkFieldHint(); });
 	ui->lbXRayVoltage_2->setText("Measured: -- kV");
 	ui->lbXRayCurrent_2->setText("Measured: -- uA");
 	qInfo("[APP][ACQ] Initial UI targets: %d kV / %d uA, exposure=%d ms",
@@ -2029,6 +2079,15 @@ void HDCBCT::SetupAcquirePageLayoutAndStyle()
     xraySettingsLayout->setAlignment(Qt::AlignVCenter);
     xraySettingsLayout->addWidget(ui->gridLayoutWidget);
     xraySettingsLayout->addWidget(ui->layoutWidget);
+	darkFieldModeCheckBox = new QCheckBox(QStringLiteral("暗场采集（先确认光源关闭）"), ui->groupBox_9);
+	darkFieldModeCheckBox->setObjectName(QStringLiteral("cbDarkFieldAcquisition"));
+	darkFieldModeCheckBox->setToolTip(QStringLiteral("启用后将目标电压/电流置零并锁定；采集不发送 X-ray 曝光脉冲。开始前请确认光源面板输出已关闭。"));
+	darkFieldModeHint = new QLabel(QStringLiteral("普通采集使用正电压和正电流；暗场请显式选择“暗场采集”，只支持 Single Acquire。"), ui->groupBox_9);
+	darkFieldModeHint->setObjectName(QStringLiteral("lbDarkFieldAcquisitionHint"));
+	darkFieldModeHint->setWordWrap(true);
+	darkFieldModeHint->setStyleSheet(QStringLiteral("color:#475569; font-size:9pt;"));
+	xraySettingsLayout->addWidget(darkFieldModeCheckBox);
+	xraySettingsLayout->addWidget(darkFieldModeHint);
 
     ui->gridLayout_5->setContentsMargins(0, 0, 0, 0);
     ui->gridLayout_5->setHorizontalSpacing(10);
@@ -2050,7 +2109,7 @@ void HDCBCT::SetupAcquirePageLayoutAndStyle()
     ui->gridLayout_4->setAlignment(Qt::AlignVCenter);
     ui->verticalLayout_2->setAlignment(Qt::AlignVCenter);
 
-    ui->groupBox_9->setMinimumHeight(220);
+	ui->groupBox_9->setMinimumHeight(255);
     ui->groupBox_10->setMinimumHeight(148);
     ui->groupBox_12->setMinimumHeight(170);
     ui->groupBox_13->setMinimumHeight(170);
@@ -2372,7 +2431,8 @@ void HDCBCT::UpdateAcquisitionControls()
 	int step = 1;
 	QString toolTip;
 
-	if (det && det->instance && workdir_manager &&
+	const bool darkFieldSelected = darkFieldModeCheckBox && darkFieldModeCheckBox->isChecked();
+	if (!darkFieldSelected && det && det->instance && workdir_manager &&
 		active_appmode_row >= 0 && active_appmode_row < static_cast<int>(workdir_manager->appmode_info.size()) &&
 		workdir_manager->appmode_info[active_appmode_row].AppMode == 3)
 	{
@@ -2871,6 +2931,7 @@ void HDCBCT::CheckInitStatus()
     connect(ui->btnSingleAcq, SIGNAL(clicked()), this, SLOT(btnSingleAcq_clicked()), Qt::UniqueConnection);
     connect(ui->btnContinousAcq, SIGNAL(clicked()), this, SLOT(btnContinousAcq_clicked()), Qt::UniqueConnection);
     connect(this, SIGNAL(SignalAcqSignal(int, int, int, int, int)), det, SLOT(SingleAcq(int, int, int, int, int)), Qt::UniqueConnection);
+	connect(this, &HDCBCT::DarkFieldAcqSignal, det, &Detector::DarkFieldAcq, Qt::UniqueConnection);
     connect(this, SIGNAL(ContinousAcqSignal(int, int, int, int, int, int)), det, SLOT(ContinousAcq(int, int, int, int, int, int)), Qt::UniqueConnection);
     connect(det, SIGNAL(SetImageOnMainwindowSignal(ushort*, int, int, int)), this, SLOT(SetImageOnMainwindow(ushort*, int, int, int)), Qt::UniqueConnection);
     connect(livePreviewButton, SIGNAL(toggled(bool)), this, SLOT(btnLivePreview_clicked(bool)), Qt::UniqueConnection);
@@ -3436,6 +3497,7 @@ void HDCBCT::btnSingleAcq_clicked()
 	const int v = ui->sbTubeV->value();
 	const int c = ui->sbTubeC->value();
 	const int exp_time = ui->sbExpTime->value();
+	const bool darkField = darkFieldModeCheckBox && darkFieldModeCheckBox->isChecked();
 	qInfo("[APP][ACQ] Single Acquire clicked: detector-ready=%d active-mode-row=%d frames=%d target=%d kV/%d uA exposure=%d ms",
 		det && det->instance, active_appmode_row, frames, v, c, exp_time);
     if (!det || !det->instance)
@@ -3462,6 +3524,12 @@ void HDCBCT::btnSingleAcq_clicked()
         ShowMessage(2, "Frame count must be greater than zero.");
         return;
     }
+	if (darkField && frames > 255)
+	{
+		qWarning("[APP][ACQ] Dark-field acquisition stopped before detector commands: SDK nFrames limit is 255 (frames=%d)", frames);
+		ShowMessage(2, QStringLiteral("暗场帧数不能超过 255（iRay SDK 的 nFrames 参数上限）。"));
+		return;
+	}
 
     const int appmode = det->GetAppMode();
 	const QString activeSubset = active_appmode_row >= 0 && workdir_manager &&
@@ -3469,7 +3537,7 @@ void HDCBCT::btnSingleAcq_clicked()
 		? workdir_manager->appmode_info[active_appmode_row].subset : QString("(unconfirmed)");
 	qInfo("[APP][ACQ] Single acquisition request: mode='%s' AppMode=%d frames=%d target=%d kV/%d uA exposure=%d ms",
 		qPrintable(activeSubset), appmode, frames, v, c, exp_time);
-    if (appmode == 3)
+    if (appmode == 3 && !darkField)
     {
         AttrResult attr{};
         det->instance->GetAttr(Cfg_TomoFrames, attr);
@@ -3484,13 +3552,11 @@ void HDCBCT::btnSingleAcq_clicked()
     }
 
 	QStringList missingParameters;
-	if (v <= 0)
+	if (!darkField && v <= 0)
 		missingParameters << "Target Voltage must be positive";
-	if (c <= 0)
+	if (!darkField && c <= 0)
 		missingParameters << "Target Current must be positive";
-	else if (c != 40 && c != 50)
-		missingParameters << "Target Current must be 40 or 50 uA in the approved test window";
-	if (exp_time <= 0)
+	if (!darkField && exp_time <= 0)
 		missingParameters << "Exposure Time must be positive";
 	if (!missingParameters.isEmpty())
     {
@@ -3502,19 +3568,28 @@ void HDCBCT::btnSingleAcq_clicked()
         return;
     }
 	QString correctionError;
-	if (!ValidateAcquisitionCorrections(correctionError))
+	if (!darkField && !ValidateAcquisitionCorrections(correctionError))
 	{
 		ShowMessage(2, correctionError);
 		return;
 	}
 	const auto& activeMode = workdir_manager->appmode_info[active_appmode_row];
-	const QString confirmText = QString("This will request detector acquisition and X-ray output.\n\nSubset: %1\nAppMode / ExpMode: %2 / %3\nFrames (and possible X-ray pulses): %4\nTarget: %5 kV / %6 uA\nExposure window: %7 ms\n\nContinue only if these settings and the source state have been confirmed under your approved procedure.")
-		.arg(activeMode.subset).arg(activeMode.AppMode).arg(activeMode.ExpMode).arg(frames)
-		.arg(v).arg(c).arg(exp_time);
-	if (QMessageBox::question(this, "Confirm X-ray acquisition", confirmText,
+	const QString confirmText = darkField
+		? QString("This will request %1 detector dark frame(s). HDCBCT will not send an X-ray exposure pulse. The SDK guide documents this dark-image command as part of its dynamic Defect workflow; validate standalone dark capture on the detector with a small frame count first.\n\nSubset: %2\nAppMode / ExpMode: %3 / %4\nTarget: 0 kV / 0 uA\nDetector exposure window: read from active detector profile\n\nConfirm at the source panel that X-ray output is OFF and the imaging field is clear.")
+			.arg(frames).arg(activeMode.subset).arg(activeMode.AppMode).arg(activeMode.ExpMode)
+		: QString("This will request detector acquisition and X-ray output.\n\nSubset: %1\nAppMode / ExpMode: %2 / %3\nFrames (and possible X-ray pulses): %4\nTarget: %5 kV / %6 uA\nExposure window: %7 ms\n\nContinue only if these settings and the source state have been confirmed under your approved procedure.")
+			.arg(activeMode.subset).arg(activeMode.AppMode).arg(activeMode.ExpMode).arg(frames)
+			.arg(v).arg(c).arg(exp_time);
+	if (QMessageBox::question(this, darkField ? QStringLiteral("Confirm dark-field acquisition") : QStringLiteral("Confirm X-ray acquisition"), confirmText,
 		QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
 	{
 		qInfo("[APP][ACQ] Operator cancelled single acquisition at the pre-exposure confirmation");
+		return;
+	}
+	if (darkField)
+	{
+		SetScramRequested(0);
+		emit DarkFieldAcqSignal(frames);
 		return;
 	}
 
@@ -3586,6 +3661,11 @@ void HDCBCT::btnContinousAcq_clicked()
 
     int v = ui->sbTubeV->value(), c = ui->sbTubeC->value();
     int exp_time = ui->sbExpTime->value();
+	if ((darkFieldModeCheckBox && darkFieldModeCheckBox->isChecked()) || v <= 0 || c <= 0)
+	{
+		ShowMessage(1, QStringLiteral("暗场只支持 Single Acquire。若进行普通连续扫描，请先取消暗场并设置正电压、正电流。"));
+		return;
+	}
     qInfo("[APP][ACQ] Continuous acquisition parameters: mode='%s' frames=%d projections=%d target=%d kV/%d uA exposure=%d ms",
 		qPrintable(workdir_manager->appmode_info[active_appmode_row].subset), frames, projs, v, c, exp_time);
 	QStringList missingParameters;
@@ -3593,8 +3673,6 @@ void HDCBCT::btnContinousAcq_clicked()
 		missingParameters << "Target Voltage must be positive";
 	if (c <= 0)
 		missingParameters << "Target Current must be positive";
-	else if (c != 40 && c != 50)
-		missingParameters << "Target Current must be 40 or 50 uA in the approved test window";
 	if (exp_time <= 0)
 		missingParameters << "Exposure Time must be positive";
 	if (!missingParameters.isEmpty())

@@ -64,6 +64,7 @@ signals:
 
     // acquisition signal
     void SignalAcqSignal(int v, int c, int exp_time, int frames, int tmpl_checked);
+    void DarkFieldAcqSignal(int frames);
     void ContinousAcqSignal(int v, int c, int exp_time, int frames, int projs, int tmpl_checked);
 
 public slots:
@@ -124,6 +125,10 @@ private:
 
     Ui::HDCBCTClass *ui;
     QImage acquisitionPreviewImage;
+    QCheckBox* darkFieldModeCheckBox = nullptr;
+    QLabel* darkFieldModeHint = nullptr;
+    int lastTubeVoltage = 60;
+    int lastTubeCurrent = 50;
     QCheckBox* localGainCorrectionCheckBox = nullptr;
     QCheckBox* localOffsetCorrectionCheckBox = nullptr;
     QCheckBox* localDefectCorrectionCheckBox = nullptr;

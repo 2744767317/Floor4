@@ -212,6 +212,7 @@ enum SingleExposureState
 static std::atomic<int> s_singleExposureState{ SingleExposureIdle };
 static std::atomic<int> s_singleCallbackSequence{ 0 };
 static std::atomic<int> s_singleExpectedImageCount{ 0 };
+static std::atomic<bool> s_darkFieldAcquisition{ false };
 static std::atomic<long long> s_lastContinuousPreviewMs{ 0 };
 static constexpr long long s_continuousPreviewIntervalMs = 500;
 static std::atomic<bool> s_livePreviewActive{ false };
@@ -934,25 +935,34 @@ void Detector::SDKCallbackHandler(int nDetectorID, int nEventID, int nEventLevel
 							break;
 						}
 
-						int expectedState = SingleExposureTriggerPending;
-						if (!s_singleExposureState.compare_exchange_strong(expectedState, SingleExposureImageAccepted,
-							std::memory_order_acq_rel, std::memory_order_acquire))
+						if (s_darkFieldAcquisition.load(std::memory_order_acquire))
 						{
-							if (expectedState == SingleExposureIdle || expectedState == SingleExposureReadyForTrigger ||
-								expectedState == SingleExposureImageAccepted || expectedState == SingleExposureStopping)
-								s_unexpectedSingleImage.store(true, std::memory_order_release);
-							else
-								s_invalidSingleImage.store(true, std::memory_order_release);
-							s_singleExposureState.store(SingleExposureError, std::memory_order_release);
-							qWarning("Detector returned an image outside the active single-acquisition exposure step");
-							if (s_hErrorEvent)
-								SetEvent(s_hErrorEvent);
-							break;
+							s_singleCallbackSequence.store(singleImageIndex + 1, std::memory_order_release);
+							saveStatus = s_singleSaveResults[singleImageIndex];
+							qInfo("Dark-field image callback accepted: index=%d source=%dx%d", singleImageIndex, w, h);
 						}
+						else
+						{
+							int expectedState = SingleExposureTriggerPending;
+							if (!s_singleExposureState.compare_exchange_strong(expectedState, SingleExposureImageAccepted,
+								std::memory_order_acq_rel, std::memory_order_acquire))
+							{
+								if (expectedState == SingleExposureIdle || expectedState == SingleExposureReadyForTrigger ||
+									expectedState == SingleExposureImageAccepted || expectedState == SingleExposureStopping)
+									s_unexpectedSingleImage.store(true, std::memory_order_release);
+								else
+									s_invalidSingleImage.store(true, std::memory_order_release);
+								s_singleExposureState.store(SingleExposureError, std::memory_order_release);
+								qWarning("Detector returned an image outside the active single-acquisition exposure step");
+								if (s_hErrorEvent)
+									SetEvent(s_hErrorEvent);
+								break;
+							}
 
-						s_singleCallbackSequence.store(singleImageIndex + 1, std::memory_order_release);
-						saveStatus = s_singleSaveResults[singleImageIndex];
-						qInfo("Single image callback accepted: index=%d source=%dx%d", singleImageIndex, w, h);
+							s_singleCallbackSequence.store(singleImageIndex + 1, std::memory_order_release);
+							saveStatus = s_singleSaveResults[singleImageIndex];
+							qInfo("Single image callback accepted: index=%d source=%dx%d", singleImageIndex, w, h);
+						}
 					}
 					else
 					{
@@ -1023,6 +1033,9 @@ void Detector::SDKCallbackHandler(int nDetectorID, int nEventID, int nEventLevel
 					QThreadPool::globalInstance()->start(new SaveRawImageTask(
 						img_data, w, h, frameMetadata, save_path, saveStatus, std::move(gainModel),
 						s_activeLocalGainCalibration.load(std::memory_order_acquire)));
+					if (s_darkFieldAcquisition.load(std::memory_order_acquire) &&
+						singleImageIndex + 1 >= s_singleExpectedImageCount.load(std::memory_order_acquire))
+						s_acquisitionStage.store(s_acquisitionStageStopping, std::memory_order_release);
 					if (s_hNextStep)
 						SetEvent(s_hNextStep);
 				}
@@ -1070,6 +1083,14 @@ void Detector::SDKCallbackHandler(int nDetectorID, int nEventID, int nEventLevel
 		if (s_hErrorEvent)
 			SetEvent(s_hErrorEvent);
 		break;
+	case Evt_TaskResult_Failed:
+	case Evt_TaskResult_Canceled:
+		if (nParam1 == Cmd_ForceDarkContinuousAcq && s_hErrorEvent)
+		{
+			qWarning("Dark-field acquisition command failed or was canceled: event=%d", nEventID);
+			SetEvent(s_hErrorEvent);
+		}
+		break;
 	case Evt_AutoTask_Started:
 		if (Cmd_StartAcq == nParam1)
 		{
@@ -1090,6 +1111,7 @@ void Detector::Initialize(QString dir)
 		return;
 	}
 	pthis = this;
+	s_darkFieldAcquisition.store(false, std::memory_order_release);
 	s_livePreviewActive.store(false, std::memory_order_release);
 	s_previewCallbackEnabled = false;
 	s_previewModeNeedsReset = false;
@@ -1494,6 +1516,7 @@ void Detector::Destroy()
 			std::lock_guard<std::mutex> lock(s_singleExposureMutex);
 			s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
 			s_acquisitionStage.store(-1, std::memory_order_release);
+			s_darkFieldAcquisition.store(false, std::memory_order_release);
 		}
 		if (QThreadPool::globalInstance()->activeThreadCount())
 		{
@@ -2270,6 +2293,7 @@ void Detector::SingleAcq(int v, int c, int exp_time, int frames, int tmpl_checke
 		std::lock_guard<std::mutex> lock(s_singleExposureMutex);
 		s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
 		s_acquisitionStage.store(-1, std::memory_order_release);
+		s_darkFieldAcquisition.store(false, std::memory_order_release);
 	}
 	s_singleCallbackSequence.store(0);
 	s_singleExpectedImageCount.store(0);
@@ -2736,6 +2760,315 @@ void Detector::SingleAcq(int v, int c, int exp_time, int frames, int tmpl_checke
 	}
 	else
 		qInfo("Single acquisition completed: %d images; detector returned to Ready", s_index.count_index);
+}
+
+
+void Detector::DarkFieldAcq(int frames)
+{
+	if (!instance)
+	{
+		emit ShowMessageSignal(QtCriticalMsg, "The detector is not initialized; dark-field acquisition was not started.");
+		return;
+	}
+	if (frames <= 0 || frames > 255)
+	{
+		emit ShowMessageSignal(QtCriticalMsg, "Dark-field frame count must be between 1 and 255; the SDK nFrames parameter is limited to 255.");
+		return;
+	}
+	if (s_livePreviewActive.load(std::memory_order_acquire) || s_acquisitionStage.load(std::memory_order_acquire) >= 0)
+	{
+		emit ShowMessageSignal(QtCriticalMsg, "Stop real-time preview and wait for any previous detector acquisition before collecting dark frames.");
+		return;
+	}
+
+	AttrResult stateAttr{}, appModeAttr{}, expModeAttr{}, binningAttr{}, subsetAttr{}, windowAttr{};
+	instance->GetAttr(Attr_State, stateAttr);
+	instance->GetAttr(Attr_UROM_AppMode, appModeAttr);
+	instance->GetAttr(Attr_UROM_ExpMode, expModeAttr);
+	instance->GetAttr(Attr_UROM_BinningMode, binningAttr);
+	instance->GetAttr(Attr_CurrentSubset, subsetAttr);
+	instance->GetAttr(Attr_UROM_ExpWindowTime, windowAttr);
+	const QString subset = QString::fromLocal8Bit(subsetAttr.strVal).trimmed();
+	const bool supportedProfile = appModeAttr.nVal == Enm_Tomo &&
+		expModeAttr.nVal == Enm_ExpMode_Tomo_Manual &&
+		binningAttr.nVal == Enm_Binning_2x2 && subset == "Filter1Mode4-1";
+	if (stateAttr.nVal != Enm_State_Ready || !supportedProfile || windowAttr.nVal <= 0)
+	{
+		const QString message = QString("Dark-field acquisition requires detector Ready in Tomo_Manual / 2x2 / Filter1Mode4-1 with a valid exposure window. Current: state=%1 AppMode=%2 ExpMode=%3 Binning=%4 Subset='%5' window=%6 ms. No X-ray command was sent.")
+			.arg(stateAttr.nVal).arg(appModeAttr.nVal).arg(expModeAttr.nVal)
+			.arg(binningAttr.nVal).arg(subset).arg(windowAttr.nVal);
+		qWarning("%s", qPrintable(message));
+		emit ShowMessageSignal(QtCriticalMsg, message);
+		return;
+	}
+	AttrResult originalCorrectionOption{};
+	instance->GetAttr(Attr_CurrentCorrectOption, originalCorrectionOption);
+	qInfo("Dark-field acquisition will preserve detector correction option 0x%x", originalCorrectionOption.nVal);
+
+	memset(&s_index, 0, sizeof(s_index));
+	memset(&s_frame, 0, sizeof(s_frame));
+	s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
+	s_singleCallbackSequence.store(0, std::memory_order_release);
+	s_singleExpectedImageCount.store(frames, std::memory_order_release);
+	s_singleExpectedWidth = 0;
+	s_singleExpectedHeight = 0;
+	s_activeImageWidth = 0;
+	s_activeImageHeight = 0;
+	s_singleSaveResults.clear();
+	s_singleSaveResults.reserve(static_cast<size_t>(frames));
+	for (int index = 0; index < frames; ++index)
+		s_singleSaveResults.push_back(std::make_shared<std::atomic<int>>(0));
+	s_unexpectedSingleImage.store(false, std::memory_order_release);
+	s_invalidSingleImage.store(false, std::memory_order_release);
+	s_invalidImageGeometry.store(false, std::memory_order_release);
+	s_continuousSaveResults.clear();
+	SetScramRequested(0);
+	image_metadata.Clear();
+	const int appMode = appModeAttr.nVal;
+	const int expMode = expModeAttr.nVal;
+	const int imageBinning = appMode > 2 ? 2 : 1;
+	cv::SetMetaData<std::vector<int>>(image_metadata, "image_size", std::vector<int>{ raw_image_width / imageBinning, raw_image_hight / imageBinning });
+	cv::SetMetaData<std::vector<double>>(image_metadata, "pixel_size", std::vector<double>{ 0.0498 * imageBinning, 0.0498 * imageBinning });
+	cv::SetMetaData<int>(image_metadata, "Tube Voltage", 0);
+	cv::SetMetaData<int>(image_metadata, "Tube Current", 0);
+	cv::SetMetaData<int>(image_metadata, "ExposureTime(ms)", windowAttr.nVal);
+	cv::SetMetaData<int>(image_metadata, "Frames", frames);
+	cv::SetMetaData<int>(image_metadata, "DarkField", 1);
+	cv::SetMetaData<int>(image_metadata, "XRayPulseRequested", 0);
+	cv::SetMetaData<std::string>(image_metadata, "XRayOutputState", "OperatorConfirmedOff");
+	cv::SetMetaData<std::string>(image_metadata, "AcquisitionMode", "DarkFieldAcquisition");
+	cv::SetMetaData<std::string>(image_metadata, "DetectorCommand", "Cmd_ForceDarkContinuousAcq");
+	cv::SetMetaData<std::string>(image_metadata, "AppMode", appmode_map.value(appMode, "Unknown").toStdString());
+	cv::SetMetaData<std::string>(image_metadata, "ExpMode", expmode_map.value(expMode, "Unknown").toStdString());
+
+	img_save_dir = GetCurrentTimeAsStr();
+	if (!savedir.mkdir(img_save_dir))
+	{
+		emit ShowMessageSignal(QtCriticalMsg, "Cannot create the dark-field output directory under workdir/save.");
+		return;
+	}
+	if (!CreateEvents())
+	{
+		emit ShowMessageSignal(QtCriticalMsg, "Cannot create detector synchronization events; dark-field acquisition was not started.");
+		return;
+	}
+	bool eventsCreated = true;
+	bool darkCommandPending = false;
+	bool correctionOptionRestoreRequired = false;
+	bool cancelled = false;
+	int acquisitionError = Err_OK;
+	QString errorContext;
+	QString correctionRestoreError;
+	const int timeoutMs = std::max(30000, windowAttr.nVal + 15000);
+	const QString outputDirectory = savedir.absoluteFilePath(img_save_dir);
+	ActiveLocalGainModelScope rawCalibrationScope(nullptr, true);
+	HEVENT acquisitionEvents[2]{ s_hNextStep, s_hErrorEvent };
+
+	auto stopDarkStream = [&]()
+	{
+		int stopResult = Err_OK;
+		if (darkCommandPending)
+		{
+			s_acquisitionStage.store(s_acquisitionStageStopping, std::memory_order_release);
+			stopResult = StopAcquisitionIfBusy(instance, 8000);
+			if (stopResult == Err_OK)
+				darkCommandPending = false;
+		}
+		if (stopResult == Err_OK && eventsCreated)
+		{
+			s_acquisitionStage.store(-1, std::memory_order_release);
+			s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
+			s_darkFieldAcquisition.store(false, std::memory_order_release);
+			DeleteEvents();
+			eventsCreated = false;
+		}
+		else if (stopResult != Err_OK)
+			qCritical("Dark-field command could not be confirmed stopped; retaining callback synchronization events");
+		return stopResult;
+	};
+
+	qInfo("Starting detector-only dark-field capture: frames=%d detector-window=%d ms, voltage=0 kV, current=0 uA; no X-ray controller command will be sent",
+		frames, windowAttr.nVal);
+	int result = Err_OK;
+	if (originalCorrectionOption.nVal != 0)
+	{
+		correctionOptionRestoreRequired = true;
+		result = instance->SyncInvoke(Cmd_SetCorrectOption, 0, 5000);
+	}
+	if (result != Err_OK)
+	{
+		acquisitionError = result;
+		errorContext = "Disabling detector correction for dark-field acquisition failed";
+	}
+	else
+	{
+		ResetAcquisitionEvents();
+		s_acquisitionStage.store(0, std::memory_order_release);
+		// Mammo1012P uses SendAppModeInfo. SDK command metadata reports one integer
+		// parameter named nFrames (0-255) for ForceDarkContinuousAcq.
+		result = SendApplicationInfo(acquisitionEvents, windowAttr.nVal, frames);
+		if (result != Err_OK)
+		{
+			acquisitionError = result;
+			errorContext = "Sending dark-field frame count and exposure-window information to the detector failed";
+		}
+		else
+		{
+			ResetAcquisitionEvents();
+			s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
+			s_darkFieldAcquisition.store(true, std::memory_order_release);
+			s_acquisitionStage.store(0, std::memory_order_release);
+			result = instance->Invoke(Cmd_ForceDarkContinuousAcq, frames);
+			if (result == Err_OK || result == Err_TaskPending)
+				darkCommandPending = true;
+			else
+			{
+				s_darkFieldAcquisition.store(false, std::memory_order_release);
+				s_acquisitionStage.store(-1, std::memory_order_release);
+				acquisitionError = result;
+				errorContext = "Starting SDK dark-image acquisition failed";
+			}
+		}
+	}
+
+	for (int index = 0; index < frames && acquisitionError == Err_OK; ++index)
+	{
+		QElapsedTimer timer;
+		timer.start();
+		bool imageReceived = false;
+		while (timer.elapsed() < timeoutMs)
+		{
+			if (s_singleCallbackSequence.load(std::memory_order_acquire) > index)
+			{
+				imageReceived = true;
+				break;
+			}
+			if (IsScramRequested())
+			{
+				cancelled = true;
+				break;
+			}
+			const DWORD waitMs = static_cast<DWORD>(std::min(100, timeoutMs - static_cast<int>(timer.elapsed())));
+			HEVENT waitEvents[2]{ s_hNextStep, s_hErrorEvent };
+			const DWORD waitResult = WaitForMultipleObjects(2, waitEvents, false, waitMs);
+			if (waitResult == WAIT_OBJECT_0)
+			{
+				imageReceived = true;
+				break;
+			}
+			if (waitResult == WAIT_OBJECT_0 + 1 || waitResult == WAIT_FAILED)
+			{
+				acquisitionError = Err_Unknown;
+				errorContext = "The detector reported an error during dark-field acquisition";
+				break;
+			}
+		}
+		if (cancelled || acquisitionError != Err_OK)
+			break;
+		if (!imageReceived)
+		{
+			acquisitionError = Err_TaskTimeOut;
+			errorContext = QString("Timed out waiting for dark-field image %1 of %2").arg(index + 1).arg(frames);
+			break;
+		}
+		if (index >= static_cast<int>(s_singleSaveResults.size()) || !s_singleSaveResults[index])
+		{
+			acquisitionError = Err_Unknown;
+			errorContext = "The dark-field image arrived without a save tracker";
+			break;
+		}
+		QElapsedTimer saveTimer;
+		saveTimer.start();
+		while (s_singleSaveResults[index]->load(std::memory_order_acquire) == 0 && saveTimer.elapsed() < 30000 && !IsScramRequested())
+			QThread::msleep(10);
+		if (IsScramRequested())
+		{
+			cancelled = true;
+			break;
+		}
+		if (s_singleSaveResults[index]->load(std::memory_order_acquire) != 1)
+		{
+			acquisitionError = Err_TaskTimeOut;
+			errorContext = QString("Dark-field image %1 could not be saved").arg(index);
+			break;
+		}
+		qInfo("Dark-field image saved: %d/%d", index + 1, frames);
+	}
+
+	if (darkCommandPending)
+	{
+		const int stopResult = stopDarkStream();
+		if (acquisitionError == Err_OK && stopResult != Err_OK)
+		{
+			acquisitionError = stopResult;
+			errorContext = "Stopping the detector dark-image stream failed";
+		}
+	}
+	else if (eventsCreated)
+	{
+		s_acquisitionStage.store(-1, std::memory_order_release);
+		s_singleExposureState.store(SingleExposureIdle, std::memory_order_release);
+		s_darkFieldAcquisition.store(false, std::memory_order_release);
+		DeleteEvents();
+		eventsCreated = false;
+	}
+	if (correctionOptionRestoreRequired)
+	{
+		const int restoreResult = instance->SyncInvoke(Cmd_SetCorrectOption, originalCorrectionOption.nVal, 5000);
+		if (restoreResult != Err_OK)
+		{
+			correctionRestoreError = QString("Restoring detector correction option 0x%1 failed: %2")
+				.arg(originalCorrectionOption.nVal, 0, 16)
+				.arg(QString::fromStdString(instance->GetErrorInfo(restoreResult)));
+			qCritical("%s", qPrintable(correctionRestoreError));
+			if (acquisitionError == Err_OK)
+			{
+				acquisitionError = restoreResult;
+				errorContext = "Restoring the detector correction option after dark-field acquisition failed";
+			}
+		}
+	}
+
+	if (!QThreadPool::globalInstance()->waitForDone(30000) && acquisitionError == Err_OK)
+	{
+		acquisitionError = Err_TaskTimeOut;
+		errorContext = "Timed out while waiting for dark-field files to finish saving";
+	}
+	if (acquisitionError == Err_OK && !cancelled)
+	{
+		const qint64 expectedBytes = static_cast<qint64>(s_singleExpectedWidth) * s_singleExpectedHeight * sizeof(float);
+		for (int index = 0; index < frames; ++index)
+		{
+			const QString headerName = GetFormatImgName(0, index);
+			QString rawName = headerName;
+			rawName.chop(4);
+			rawName.append(".raw");
+			const QFileInfo headerInfo(QDir(outputDirectory).filePath(headerName));
+			const QFileInfo rawInfo(QDir(outputDirectory).filePath(rawName));
+			if (index >= static_cast<int>(s_singleSaveResults.size()) || !s_singleSaveResults[index] ||
+				s_singleSaveResults[index]->load(std::memory_order_acquire) != 1 || !headerInfo.isFile() ||
+				!rawInfo.isFile() || rawInfo.size() != expectedBytes)
+			{
+				acquisitionError = Err_Unknown;
+				errorContext = QString("Dark-field frame %1 is missing or is not a complete float32 MHD/RAW pair").arg(index);
+				break;
+			}
+		}
+	}
+	SetScramRequested(0);
+	if (cancelled)
+		emit ShowMessageSignal(0, QString("Dark-field capture stopped after %1 frame(s); X-ray output was not requested.").arg(s_singleCallbackSequence.load()));
+	else if (acquisitionError != Err_OK)
+	{
+		const QString detail = instance->GetErrorInfo(acquisitionError).c_str();
+		qWarning("%s: %s", qPrintable(errorContext), qPrintable(detail));
+		QString message = QString("%1: %2").arg(errorContext, detail);
+		if (!correctionRestoreError.isEmpty() && !errorContext.startsWith("Restoring the detector correction option"))
+			message += QString("\n%1").arg(correctionRestoreError);
+		emit ShowMessageSignal(QtCriticalMsg, message);
+	}
+	else
+		emit ShowMessageSignal(0, QString("Dark-field capture completed: %1 float32 raw frames saved to %2. X-ray output was not requested.").arg(frames).arg(outputDirectory));
 }
 
 

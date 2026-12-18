@@ -84,6 +84,7 @@ public slots:
 	void GenerateDefectTmpl(QString ini);
 	void GenerateSingleGainTmpl(QString ini);
 	void SingleAcq(int v, int c, int exp_time, int frames, int tmpl_checked);
+	void DarkFieldAcq(int frames);
 	void ContinousAcq(int v, int c, int exp_time, int frames, int projs, int tmpl_checked);
 	void SetLivePreviewEnabled(bool enabled);
 	void OnImageGot(ushort* data, int w, int h, int bytes, int stage);
